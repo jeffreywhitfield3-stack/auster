@@ -25,7 +25,7 @@ export default function RequireAuth({ children }: { children: React.ReactNode })
       setReady(true);
     })();
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((_e: any, s: any) => {
       if (!s) router.replace(`/login?next=${encodeURIComponent("/")}`);
     });
 
