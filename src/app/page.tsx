@@ -1,70 +1,67 @@
-import Link from "next/link";
+import ProductTiles from "@/components/ProductTiles";
+import PricingSnapshot from "@/components/PricingSnapshot";
+import AusterMeaning from "@/components/AusterMeaning";
+import { Badge, Button, Card, Container } from "@/components/ui";
 
 export default function HomePage() {
   return (
-    <main className="mx-auto max-w-6xl p-6">
-      <div className="rounded-3xl border border-zinc-200 bg-white p-8 shadow-sm">
-        <div className="text-3xl font-extrabold tracking-tight">Auster</div>
-        <div className="mt-2 max-w-2xl text-sm text-zinc-600">
-          A practical toolkit for derivatives, economics/econometrics, and housing feasibility. Built for students, analysts, and operators.
-        </div>
-        <div className="mt-6 flex flex-wrap gap-2">
-          <Link href="/products/derivatives" className="rounded-xl bg-zinc-900 px-4 py-2 text-sm font-semibold text-white hover:bg-zinc-800">
-            Open Derivatives Lab
-          </Link>
-          <Link href="/products/econ" className="rounded-xl border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-900 hover:bg-zinc-50">
-            Open Econ & Econometrics
-          </Link>
-          <Link href="/products/housing" className="rounded-xl border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-900 hover:bg-zinc-50">
-            Open Housing Feasibility
-          </Link>
-          <Link href="/pricing" className="rounded-xl border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-900 hover:bg-zinc-50">
-            Pricing
-          </Link>
-        </div>
-      </div>
+    <main className="pb-20 pt-10">
+      <Container>
+        <div className="grid gap-8 md:grid-cols-12 md:items-start">
+          <div className="md:col-span-7">
+            <Badge>Auster is scenario-first</Badge>
+            <h1 className="mt-4 text-4xl font-semibold leading-[1.05] tracking-tight text-slate-900 md:text-6xl">
+              Stop fighting spreadsheets.
+              <br />
+              Stress-test decisions in minutes.
+            </h1>
+            <p className="mt-5 max-w-xl text-base leading-7 text-slate-600">
+              Auster is a practical toolkit for derivatives strategies, econometrics calculators, and housing feasibility.
+              Run scenarios fast, understand the “why”, and share outcomes that hold up under scrutiny.
+            </p>
 
-      <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-3">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-          <div className="text-sm font-semibold">Derivatives Lab</div>
-          <div className="mt-2 text-sm text-zinc-600">
-            Spreads, Greeks, payoff tables, scenario grids, live quotes, vol stats.
-          </div>
-          <Link href="/products/derivatives" className="mt-4 inline-flex rounded-xl bg-zinc-900 px-3 py-2 text-sm font-semibold text-white hover:bg-zinc-800">
-            Open
-          </Link>
-        </div>
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-          <div className="text-sm font-semibold">Econ & Econometrics</div>
-          <div className="mt-2 text-sm text-zinc-600">
-            Exam-ready calculators: OLS, tests, CI, elasticities, macro indicators.
-          </div>
-          <Link href="/products/econ" className="mt-4 inline-flex rounded-xl bg-zinc-900 px-3 py-2 text-sm font-semibold text-white hover:bg-zinc-800">
-            Open
-          </Link>
-        </div>
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-          <div className="text-sm font-semibold">Housing Feasibility</div>
-          <div className="mt-2 text-sm text-zinc-600">
-            Pro forma, DSCR, cap rate, amortization, IRR, sensitivity grids.
-          </div>
-          <Link href="/products/housing" className="mt-4 inline-flex rounded-xl bg-zinc-900 px-3 py-2 text-sm font-semibold text-white hover:bg-zinc-800">
-            Open
-          </Link>
-        </div>
-      </div>
+            <div className="mt-7 flex flex-wrap gap-3">
+              <Button href="/login" variant="primary">
+                Start free
+              </Button>
+              <Button href="/pricing" variant="secondary">
+                View pricing
+              </Button>
+            </div>
 
-      <div className="mt-10" id="pricing">
-        <div className="text-lg font-semibold">Pricing</div>
-        <div className="mt-2 text-sm text-zinc-600">
-          Free includes limited runs. Paid unlocks unlimited runs + saving + exporting + scenarios.
+            <div className="mt-10 grid gap-3 sm:grid-cols-3">
+              {[
+                { t: "Fast", d: "Local compute" },
+                { t: "Clear", d: "Scenario outputs" },
+                { t: "Shareable", d: "PDF + CSV" },
+              ].map((x) => (
+                <Card key={x.t} className="p-4">
+                  <div className="text-sm font-semibold text-slate-900">{x.t}</div>
+                  <div className="mt-1 text-sm text-slate-600">{x.d}</div>
+                </Card>
+              ))}
+            </div>
+          </div>
+
+          <div className="md:col-span-5">
+            <AusterMeaning />
+          </div>
         </div>
-        <div className="mt-4 flex gap-2">
-          <Link href="/pricing" className="rounded-xl bg-zinc-900 px-4 py-2 text-sm font-semibold text-white hover:bg-zinc-800">
-            View plans
-          </Link>
+
+        <div className="mt-12">
+          <div className="text-lg font-semibold text-slate-900">Products</div>
+          <div className="mt-1 text-sm text-slate-600">
+            Sign in to run calculations. Free users get limited runs; paid unlocks unlimited + saving + exports.
+          </div>
+          <div className="mt-5">
+            <ProductTiles />
+          </div>
         </div>
-      </div>
+
+        <div className="mt-14">
+          <PricingSnapshot />
+        </div>
+      </Container>
     </main>
   );
 }
