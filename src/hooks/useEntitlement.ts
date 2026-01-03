@@ -30,7 +30,7 @@ export function useEntitlement() {
       setReady(true);
     })();
 
-    const { data: sub } = supabase.auth.onAuthStateChange(async (_e, s) => {
+    const { data: sub } = supabase.auth.onAuthStateChange(async (_e: any, s: any) => {
       if (!alive) return;
       if (!s) {
         setTier("free");
