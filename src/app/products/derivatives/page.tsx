@@ -157,7 +157,7 @@ function DerivativesInner() {
         setUpgrade(true);
         return;
       }
-      setStatus(`Computed (free). Remaining: ${u.remainingProduct} product, ${u.remainingGlobal} global`);
+      setStatus(`Computed (free). Remaining: ${u.remainingProduct} product, ${u.remainingTotal} global`);
       return;
     }
     setStatus("Computed (paid).");
