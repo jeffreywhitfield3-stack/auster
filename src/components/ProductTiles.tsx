@@ -26,11 +26,23 @@ const tiles: Tile[] = [
     desc: "DSCR, cap rate, amortization, IRR, break-evens, sensitivity grids, export-ready summaries.",
     href: "/products/housing",
   },
+  {
+    title: "DCF / Valuation Studio",
+    tag: "Intrinsic value",
+    desc: "DCF model, PV tables, sensitivity grid (WACC × terminal growth), compare to live quote, override assumptions.",
+    href: "/products/valuation",
+  },
+  {
+    title: "Portfolio & Risk Lab",
+    tag: "Risk analytics",
+    desc: "Portfolio weights, volatility, Sharpe, VaR/CVaR, drawdowns, correlations, NAV chart.",
+    href: "/products/portfolio",
+  },
 ];
 
 export default function ProductTiles() {
   return (
-    <div className="grid gap-5 md:grid-cols-3">
+    <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
       {tiles.map((t) => (
         <Card key={t.title} className="p-6">
           <div className="flex items-center justify-between gap-3">
