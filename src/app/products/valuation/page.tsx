@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import RequireAuth from "@/components/RequireAuth";
-import UpgradeModal from "@/components/UpgradeModal";
-import Tip from "@/components/Tip";
+import { UpgradeModal } from "@/components/UpgradeModal";
+import { Tip } from "@/components/Tip";
 import { useEntitlement } from "@/hooks/useEntitlement";
 import { incrementUsage, peekUsage } from "@/lib/usage-client";
 import { Badge, Button, Card, Container } from "@/components/ui";
