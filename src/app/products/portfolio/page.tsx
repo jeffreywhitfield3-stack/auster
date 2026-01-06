@@ -244,7 +244,7 @@ function PortfolioInner() {
           return;
         
       }
-      await incrementUsage("portfolio_run", 15, 5);
+      await incrementUsage("portfolio_run");
 }
     } finally {
       setBusy(false);
