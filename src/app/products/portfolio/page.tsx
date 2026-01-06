@@ -238,12 +238,14 @@ function PortfolioInner() {
     setBusy(true);
     try {
       if (!isPaid) {
-        const u = await incrementUsage("portfolio_run", 15, 5);
-        if (!u.allowed) {
-          setShowUpgrade(true);
+        const u = await peekUsage("portfolio_run", 15, 5);
+      if (!u.allowed) {
+        setShowUpgrade(true);
           return;
-        }
+        
       }
+      await incrementUsage("portfolio_run", 15, 5);
+}
     } finally {
       setBusy(false);
     }

@@ -4,7 +4,7 @@ import RequireAuth from "@/components/RequireAuth";
 import { Tip } from "@/components/Tip";
 import { UpgradeModal } from "@/components/UpgradeModal";
 import { useEntitlement } from "@/hooks/useEntitlement";
-import { incrementUsage } from "@/lib/usage-client";
+import { incrementUsage, peekUsage } from "@/lib/usage-client";
 import { RequirePaidAction } from "@/components/RequirePaidAction";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 import { useMemo, useState } from "react";
@@ -165,12 +165,13 @@ function EconInner() {
 
   async function runAll() {
     if (!isPaid) {
-      const u = await incrementUsage("econ");
-      if (!u.allowed) {
+      const u = await peekUsage("econ");
+         if (!u.allowed) {
+         await incrementUsage("econ");
         setUpgrade(true);
         return;
       }
-      setStatus(`Computed (free). Remaining: ${u.remainingProduct} product, ${u.remainingGlobal} global`);
+      setStatus(`Computed (free). Remaining: ${u.remainingProduct} product, ${u.remainingTotal} global`);
       return;
     }
     setStatus("Computed (paid).");
