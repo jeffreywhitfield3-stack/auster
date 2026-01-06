@@ -5,110 +5,84 @@ export const runtime = "nodejs";
 
 const Q = z.object({ symbol: z.string().min(1).max(15) });
 
-/**
- * Stooq sometimes returns:
- *  A) header + row:
- *     Symbol,Date,Time,Open,High,Low,Close,Volume
- *     AAPL.US,2026-01-05,22:00:19,270.64,271.51,266.15,267.27,45537043
- *
- *  B) single row, no header:
- *     AAPL.US,20260105,220019,270.64,271.51,266.15,267.27,45537043,
- *
- * This parser supports both.
- */
-function parseStooqCSV(csv: string) {
-  const raw = csv.trim();
-  if (!raw) return null;
+function parseStooq(text: string) {
+  const csv = text.trim();
+  if (!csv) return null;
 
-  const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
-  if (lines.length < 1) return null;
+  const lines = csv.split(/\r?\n/).filter(Boolean);
+  if (!lines.length) return null;
 
-  const first = lines[0];
-
-  // Heuristic: if first line contains letters like "Date" or "Close", treat as header format
-  const looksLikeHeader = /date|close|open|high|low|volume|symbol/i.test(first);
-
-  // Helper to parse numeric safely
-  const n = (x: any) => {
-    const v = Number(String(x ?? "").trim());
-    return Number.isFinite(v) ? v : NaN;
-  };
-
-  if (looksLikeHeader) {
-    if (lines.length < 2) return null;
-
-    const cols = lines[0].split(",").map((c) => c.trim());
-    const vals = lines[1].split(",").map((v) => v.trim());
-
+  // Case A: header-based CSV (older format)
+  if (lines[0].toLowerCase().includes("close") && lines.length >= 2) {
+    const cols = lines[0].split(",").map((s) => s.trim());
+    const vals = lines[1].split(",").map((s) => s.trim());
     const m: Record<string, string> = {};
     cols.forEach((c, i) => (m[c] = vals[i] ?? ""));
 
-    const close = n(m["Close"]);
-    const open = n(m["Open"]);
-    const high = n(m["High"]);
-    const low = n(m["Low"]);
-    const date = m["Date"] || "";
+    const close = Number(m["Close"]);
+    const open = Number(m["Open"]);
+    const high = Number(m["High"]);
+    const low = Number(m["Low"]);
+    const date = m["Date"];
 
     if (!Number.isFinite(close)) return null;
-
     return { date, open, high, low, close };
   }
 
-  // Single-line format (no header)
-  // Expected order:
-  // Symbol,Date(YYYYMMDD),Time(HHMMSS),Open,High,Low,Close,Volume,(maybe trailing comma)
-  const parts = first.split(",").map((p) => p.trim()).filter((_, i, arr) => !(i === arr.length - 1 && arr[i] === ""));
-  if (parts.length < 8) return null;
+  // Case B: raw single-line CSV (newer stooq response)
+  // Example:
+  // AAPL.US,20260105,220019,270.64,271.51,266.15,267.27,45537043,
+  const row = lines[0].split(",").map((s) => s.trim());
+  if (row.length < 7) return null;
 
-  const dateRaw = parts[1] || ""; // YYYYMMDD
-  const timeRaw = parts[2] || ""; // HHMMSS
-  const open = n(parts[3]);
-  const high = n(parts[4]);
-  const low = n(parts[5]);
-  const close = n(parts[6]);
-  // const volume = n(parts[7]); // optional
+  const dateRaw = row[1]; // YYYYMMDD
+  const timeRaw = row[2]; // HHMMSS (maybe)
+  const open = Number(row[3]);
+  const high = Number(row[4]);
+  const low = Number(row[5]);
+  const close = Number(row[6]);
 
   if (!Number.isFinite(close)) return null;
 
   const date =
-    dateRaw.length === 8
+    typeof dateRaw === "string" && dateRaw.length === 8
       ? `${dateRaw.slice(0, 4)}-${dateRaw.slice(4, 6)}-${dateRaw.slice(6, 8)}`
       : dateRaw;
 
-  // Optional: you could format timeRaw into HH:MM:SS if you want
-  // but keeping date only is fine.
+  // optional, not used by your UI but might be nice later:
+  const time =
+    typeof timeRaw === "string" && timeRaw.length === 6
+      ? `${timeRaw.slice(0, 2)}:${timeRaw.slice(2, 4)}:${timeRaw.slice(4, 6)}`
+      : timeRaw;
 
-  return { date, open, high, low, close };
+  return { date, time, open, high, low, close };
 }
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
-  const symbol = searchParams.get("symbol") || "";
+  const symbol = (searchParams.get("symbol") || "").trim();
   const parsed = Q.safeParse({ symbol });
-  if (!parsed.success) {
-    return NextResponse.json({ error: "bad_request" }, { status: 400 });
-  }
+  if (!parsed.success) return NextResponse.json({ error: "bad_request" }, { status: 400 });
 
-  const sym = parsed.data.symbol.toLowerCase();
-  const url = `https://stooq.com/q/l/?s=${encodeURIComponent(sym)}&f=sd2t2ohlcv&e=csv`;
+  // stooq expects lowercase and often uses .us suffix for US listings
+  // We'll keep your existing behavior: pass whatever user gives,
+  // but if they pass "AAPL" we query "aapl.us" for reliability.
+  const raw = parsed.data.symbol.trim();
+  const sym = raw.includes(".") ? raw.toLowerCase() : `${raw.toLowerCase()}.us`;
+
+  const url = `https://stooq.com/q/l/?s=${encodeURIComponent(sym)}&i=d`;
 
   const r = await fetch(url, { cache: "no-store" });
   if (!r.ok) {
     const body = await r.text().catch(() => "");
-    return NextResponse.json(
-      { error: "fetch_failed", detail: { status: r.status, body: body.slice(0, 300) } },
-      { status: 502 }
-    );
+    return NextResponse.json({ error: "fetch_failed", detail: { status: r.status, body: body.slice(0, 200) } }, { status: 502 });
   }
 
   const text = await r.text();
-  const row = parseStooqCSV(text);
+  const row = parseStooq(text);
   if (!row) {
-    return NextResponse.json(
-      { error: "parse_failed", detail: { stage: "lines", body: text.slice(0, 300) } },
-      { status: 502 }
-    );
+    return NextResponse.json({ error: "parse_failed", detail: { stage: "lines", body: text.slice(0, 200) } }, { status: 502 });
   }
 
-  return NextResponse.json({ symbol: parsed.data.symbol.toUpperCase(), ...row });
+  return NextResponse.json({ symbol: raw.toUpperCase(), ...row });
 }
