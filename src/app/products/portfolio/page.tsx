@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState  } from "react";
 import RequireAuth from "@/components/RequireAuth";
 import { UpgradeModal } from "@/components/UpgradeModal";
 import { Tip } from "@/components/Tip";
@@ -139,7 +139,17 @@ function PortfolioInner() {
   ]);
 
   const [csv, setCsv] = useState("Date,AAPL,MSFT\n2025-01-01,100,200\n2025-01-02,102,201\n2025-01-03,101,205\n2025-01-04,104,204\n2025-01-05,106,208");
-  const usage = useMemo(() => peekUsage("portfolio_run"), []);
+  const [usage, setUsage] = useState<any>(null);
+
+  useEffect(() => {
+    let alive = true;
+    peekUsage("portfolio_run").then((u) => {
+      if (alive) setUsage(u);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const parsed = useMemo(() => parseCsvPrices(csv), [csv]);
 
@@ -269,7 +279,7 @@ function PortfolioInner() {
           <Card className="p-3">
             <div className="text-xs text-slate-600">Free usage</div>
             <div className="mt-1 text-sm font-semibold text-slate-900">
-              {isPaid ? "Unlimited" : `${usage.remainingProduct} left here, ${usage.remainingTotal} left sitewide`}
+              {isPaid ? "Unlimited" : `${usage?.remainingProduct ?? "—"} left here, ${usage?.remainingTotal ?? "—"} left sitewide`}
             </div>
           </Card>
         </div>
