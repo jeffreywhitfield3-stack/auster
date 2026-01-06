@@ -139,7 +139,7 @@ function PortfolioInner() {
   ]);
 
   const [csv, setCsv] = useState("Date,AAPL,MSFT\n2025-01-01,100,200\n2025-01-02,102,201\n2025-01-03,101,205\n2025-01-04,104,204\n2025-01-05,106,208");
-  const usage = useMemo(() => peekUsage("portfolio_run", 15, 5), []);
+  const usage = useMemo(() => peekUsage("portfolio_run"), []);
 
   const parsed = useMemo(() => parseCsvPrices(csv), [csv]);
 
@@ -238,7 +238,7 @@ function PortfolioInner() {
     setBusy(true);
     try {
       if (!isPaid) {
-        const u = await peekUsage("portfolio_run", 15, 5);
+        const u = await peekUsage("portfolio_run");
       if (!u.allowed) {
         setShowUpgrade(true);
           return;
