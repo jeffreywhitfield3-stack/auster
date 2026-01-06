@@ -4,7 +4,7 @@ import RequireAuth from "@/components/RequireAuth";
 import { Tip } from "@/components/Tip";
 import { UpgradeModal } from "@/components/UpgradeModal";
 import { useEntitlement } from "@/hooks/useEntitlement";
-import { incrementUsage } from "@/lib/usage-client";
+import { incrementUsage, peekUsage } from "@/lib/usage-client";
 import { RequirePaidAction } from "@/components/RequirePaidAction";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 import { useMemo, useState } from "react";
@@ -147,12 +147,13 @@ function HousingInner() {
 
   async function runModel() {
     if (!isPaid) {
-      const u = await incrementUsage("housing");
+      const u = await peekUsage("housing");
       if (!u.allowed) {
         setUpgrade(true);
         return;
       }
-      setStatus(`Computed (free). Remaining: ${u.remainingProduct} product, ${u.remainingGlobal} global`);
+      await incrementUsage("housing");
+      setStatus(`Computed (free). Remaining: ${u.remainingProduct} product, ${u.remainingTotal} global`);
       return;
     }
     setStatus("Computed (paid).");
