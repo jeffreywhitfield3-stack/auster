@@ -11,7 +11,12 @@ const Q = z.object({
 type StooqRow = { date: string; close: number };
 
 function parseStooqHistoryCSV(csv: string): StooqRow[] {
-  const lines = csv.trim().split("\n");
+  const text = csv.trim();
+  if (!text) return [];
+
+  if (text.toLowerCase().includes("no data")) return [];
+
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length < 3) return [];
 
   const header = lines[0].split(",").map((s) => s.trim().toLowerCase());
@@ -21,12 +26,13 @@ function parseStooqHistoryCSV(csv: string): StooqRow[] {
 
   const out: StooqRow[] = [];
   for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i].split(",");
-    const date = (cols[dateIdx] ?? "").trim();
-    const close = Number((cols[closeIdx] ?? "").trim());
+    const cols = lines[i].split(",").map((s) => s.trim());
+    const date = cols[dateIdx] ?? "";
+    const close = Number(cols[closeIdx] ?? "");
     if (!date || !Number.isFinite(close)) continue;
     out.push({ date, close });
   }
+
   return out;
 }
 
@@ -37,25 +43,21 @@ function stdev(values: number[]) {
   return Math.sqrt(v);
 }
 
-async function fetchStooqHistory(sym: string): Promise<StooqRow[]> {
-  // Stooq historical endpoint:
-  // https://stooq.com/q/d/l/?s=aapl.us&i=d
-  // Some tickers work without .us depending on stooq mapping, so we try both.
-  const candidates = [sym.toLowerCase(), `${sym.toLowerCase()}.us`];
+async function fetchStooqHistory(sym: string): Promise<{ rows: StooqRow[]; raw?: string; used?: string }> {
+  const base = sym.toLowerCase();
+  const candidates = [base.includes(".") ? base : base, base.includes(".") ? base : `${base}.us`];
 
   for (const s of candidates) {
     const url = `https://stooq.com/q/d/l/?s=${encodeURIComponent(s)}&i=d`;
     const r = await fetch(url, { cache: "no-store" });
+    const text = await r.text().catch(() => "");
     if (!r.ok) continue;
 
-    const text = await r.text();
     const rows = parseStooqHistoryCSV(text);
-
-    // Stooq returns "No data" sometimes; parsed rows would be empty.
-    if (rows.length >= 30) return rows;
+    if (rows.length >= 30) return { rows, raw: text, used: s };
   }
 
-  return [];
+  return { rows: [] };
 }
 
 export async function GET(req: Request) {
@@ -72,9 +74,15 @@ export async function GET(req: Request) {
   const win = parsed.data.window;
 
   try {
-    const rows = await fetchStooqHistory(sym);
+    const { rows, raw, used } = await fetchStooqHistory(sym);
 
-    // Need at least window+1 closes to compute window returns
+    if (!rows.length) {
+      return NextResponse.json(
+        { error: "no_data", detail: { symbol: sym, tried: used ? [used] : ["(multiple)"], snippet: (raw || "").slice(0, 200) } },
+        { status: 502 }
+      );
+    }
+
     if (rows.length < win + 1) {
       return NextResponse.json(
         { error: "insufficient_data", detail: { symbol: sym, have: rows.length, need: win + 1 } },
@@ -82,11 +90,9 @@ export async function GET(req: Request) {
       );
     }
 
-    // take last (win + 1) closes
-    const recent = rows.slice(-1 * (win + 1));
+    const recent = rows.slice(-(win + 1));
     const closes = recent.map((r) => r.close);
 
-    // log returns
     const rets: number[] = [];
     for (let i = 1; i < closes.length; i++) {
       const a = closes[i - 1];

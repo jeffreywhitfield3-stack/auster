@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 
 const Q = z.object({
   symbol: z.string().min(1).max(15),
-  expiration: z.string().min(4).max(32).optional(), // YYYY-MM-DD optional
+  expiration: z.string().min(4).max(32).optional(), // YYYY-MM-DD
 });
 
 type OptionRow = {
@@ -20,8 +20,52 @@ type OptionRow = {
   inTheMoney?: boolean;
 };
 
-function normalizePolygonSnapshot(x: any): OptionRow | null {
-  const strike = Number(x?.details?.strike_price);
+type ParsedOcc = {
+  underlying: string;
+  expiryISO: string; // YYYY-MM-DD
+  kind: "CALL" | "PUT";
+  strike: number;
+};
+
+function yyMmDdToIso(yyMMdd: string) {
+  // yyMMdd -> 20yy-MM-dd (good for modern listed options)
+  const yy = Number(yyMMdd.slice(0, 2));
+  const mm = yyMMdd.slice(2, 4);
+  const dd = yyMMdd.slice(4, 6);
+  const yyyy = 2000 + yy;
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/**
+ * Polygon OCC-style option tickers commonly look like:
+ * O:AAPL260116C00150000
+ *    AAPL  260116 C 00150000
+ * strike is encoded in thousandths (00150000 => 150.000)
+ */
+function parsePolygonOccTicker(t?: string): ParsedOcc | null {
+  if (!t) return null;
+
+  // Strip "O:" prefix if present
+  const raw = t.startsWith("O:") ? t.slice(2) : t;
+
+  // underlying(1-6) + YYMMDD + C/P + 8 digits strike
+  const m = raw.match(/^([A-Z]{1,6})(\d{6})([CP])(\d{8})$/);
+  if (!m) return null;
+
+  const underlying = m[1];
+  const expiryISO = yyMmDdToIso(m[2]);
+  const kind = m[3] === "C" ? "CALL" : "PUT";
+  const strikeInt = Number(m[4]);
+  if (!Number.isFinite(strikeInt)) return null;
+
+  const strike = strikeInt / 1000;
+  return { underlying, expiryISO, kind, strike };
+}
+
+function normalizePolygonSnapshot(x: any, parsed: ParsedOcc | null): OptionRow | null {
+  const strike =
+    Number.isFinite(parsed?.strike) ? Number(parsed!.strike) : Number(x?.details?.strike_price);
+
   if (!Number.isFinite(strike)) return null;
 
   return {
@@ -37,19 +81,17 @@ function normalizePolygonSnapshot(x: any): OptionRow | null {
   };
 }
 
-function detectTypeFromTicker(t?: string): "CALL" | "PUT" | null {
-  // Polygon option tickers are typically like O:AAPL260116C00150000
-  if (!t) return null;
-  const m = t.match(/[CP]\d{8}$/); // sometimes ends with C/P + digits; not always
-  // More robust: find 'C' or 'P' before the strike block.
-  // Common pattern: ...YYYYMMDDC... or ...YYYYMMDDP...
-  const m2 = t.match(/\d{6,8}([CP])\d/);
-  if (m2?.[1] === "C") return "CALL";
-  if (m2?.[1] === "P") return "PUT";
-  // Fallback: contains 'C' or 'P' after date
-  if (t.includes("C")) return "CALL";
-  if (t.includes("P")) return "PUT";
-  return null;
+async function polygonFetchJson(url: string) {
+  const r = await fetch(url, { cache: "no-store" });
+  const text = await r.text();
+  if (!r.ok) {
+    return { ok: false as const, status: r.status, text };
+  }
+  try {
+    return { ok: true as const, status: r.status, json: JSON.parse(text) };
+  } catch {
+    return { ok: false as const, status: 502, text: `parse_failed: ${text.slice(0, 400)}` };
+  }
 }
 
 export async function GET(req: Request) {
@@ -57,64 +99,106 @@ export async function GET(req: Request) {
   const symbol = (searchParams.get("symbol") || "").trim().toUpperCase();
   const expiration = (searchParams.get("expiration") || undefined)?.trim();
 
-  const parsed = Q.safeParse({ symbol, expiration });
-  if (!parsed.success) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  const parsedQ = Q.safeParse({ symbol, expiration });
+  if (!parsedQ.success) return NextResponse.json({ error: "bad_request" }, { status: 400 });
 
   const apiKey = process.env.POLYGON_API_KEY;
   if (!apiKey) return NextResponse.json({ error: "missing_api_key" }, { status: 500 });
 
-  // Options snapshots for an underlying (v3)
-  // NOTE: availability depends on your Polygon/Massive Options plan.
-  const base =
-    `https://api.polygon.io/v3/snapshot/options/${encodeURIComponent(symbol)}` +
-    `?apiKey=${encodeURIComponent(apiKey)}` +
-    `&limit=250`;
+  const sym = parsedQ.data.symbol;
+  const requestedExp = parsedQ.data.expiration;
 
-  const r = await fetch(base, { cache: "no-store" });
-  const text = await r.text();
-
-  if (!r.ok) {
-    return NextResponse.json(
-      { error: "fetch_failed", detail: { status: r.status, body: text.slice(0, 500) } },
-      { status: 502 }
-    );
-  }
-
-  let j: any;
-  try {
-    j = JSON.parse(text);
-  } catch {
-    return NextResponse.json({ error: "parse_failed" }, { status: 502 });
-  }
-
-  const results: any[] = Array.isArray(j?.results) ? j.results : [];
-  if (!results.length) return NextResponse.json({ error: "no_data" }, { status: 502 });
-
-  // Some responses include underlying info; if not, your UI can use Stooq quote.
-  const spot = j?.underlying_asset?.price !== undefined ? Number(j.underlying_asset.price) : undefined;
+  // Start page
+  let url =
+    `https://api.polygon.io/v3/snapshot/options/${encodeURIComponent(sym)}` +
+    `?limit=250&apiKey=${encodeURIComponent(apiKey)}`;
 
   const calls: OptionRow[] = [];
   const puts: OptionRow[] = [];
+  const expirationsSet = new Set<string>();
 
-  for (const raw of results) {
-    const row = normalizePolygonSnapshot(raw);
-    if (!row) continue;
+  let spot: number | undefined = undefined;
 
-    const t = raw?.details?.ticker as string | undefined;
-    const kind = detectTypeFromTicker(t);
-    if (kind === "CALL") calls.push(row);
-    else if (kind === "PUT") puts.push(row);
+  // Keep costs + latency under control:
+  // - fetch at most a few pages
+  // - still enough to populate expirations + the chosen expiry
+  const MAX_PAGES = 4;
+
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const out = await polygonFetchJson(url);
+
+    if (!out.ok) {
+      return NextResponse.json(
+        { error: "fetch_failed", detail: { stage: "snapshot", status: out.status, body: out.text.slice(0, 700) } },
+        { status: 502 }
+      );
+    }
+
+    const j: any = out.json;
+
+    // underlying spot if present
+    if (spot === undefined && j?.underlying_asset?.price !== undefined) {
+      const p = Number(j.underlying_asset.price);
+      if (Number.isFinite(p)) spot = p;
+    }
+
+    const results: any[] = Array.isArray(j?.results) ? j.results : [];
+    if (!results.length && page === 0) {
+      return NextResponse.json({ error: "no_data" }, { status: 502 });
+    }
+
+    for (const raw of results) {
+      const t = raw?.details?.ticker as string | undefined;
+      const occ = parsePolygonOccTicker(t);
+
+      // Build expirations list when possible
+      if (occ?.expiryISO) expirationsSet.add(occ.expiryISO);
+
+      // If user requested an expiration, filter aggressively
+      if (requestedExp && occ?.expiryISO && occ.expiryISO !== requestedExp) continue;
+
+      const row = normalizePolygonSnapshot(raw, occ);
+      if (!row) continue;
+
+      const kind = occ?.kind ?? null;
+      if (kind === "CALL") calls.push(row);
+      else if (kind === "PUT") puts.push(row);
+      else {
+        // If parsing fails, we can still try to infer from the ticker
+        if (t?.includes("C")) calls.push(row);
+        else if (t?.includes("P")) puts.push(row);
+      }
+    }
+
+    // Pagination
+    // Polygon returns next_url sometimes without apiKey
+    const nextUrl = typeof j?.next_url === "string" ? j.next_url : null;
+
+    // If we have a requested expiry and we already collected a decent amount, stop early
+    if (requestedExp && (calls.length + puts.length >= 300)) break;
+
+    if (!nextUrl) break;
+
+    // Ensure apiKey is appended
+    url = nextUrl.includes("apiKey=") ? nextUrl : `${nextUrl}${nextUrl.includes("?") ? "&" : "?"}apiKey=${encodeURIComponent(apiKey)}`;
   }
 
+  const expirations = Array.from(expirationsSet).sort(); // YYYY-MM-DD lexicographic sort works
+
+  // Choose a default expiration for UI if none provided
+  const chosenExpiration =
+    requestedExp ||
+    (expirations.length ? expirations[0] : "");
+
+  // If user didn’t request expiration and we didn’t filter, you may want the UI
+  // to default to the first expiration. We still return full calls/puts we collected.
   calls.sort((a, b) => a.strike - b.strike);
   puts.sort((a, b) => a.strike - b.strike);
 
-  // For now: expirations list is omitted unless you want a separate endpoint.
-  // Your UI won’t crash; it just won’t have a populated expiry dropdown yet.
   return NextResponse.json({
-    symbol,
-    expirations: expiration ? [expiration] : [],
-    expiration: expiration || "",
+    symbol: sym,
+    expirations,
+    expiration: chosenExpiration,
     options: { calls, puts },
     spot: Number.isFinite(Number(spot)) ? Number(spot) : undefined,
   });
